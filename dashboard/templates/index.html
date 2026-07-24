@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>AegisFlow | Advanced SIEM / SOAR</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
+    <style>
+        body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, sans-serif; margin: 20px; }
+        h1 { color: #38bdf8; }
+        .stats { display: flex; gap: 20px; margin-bottom: 20px; }
+        .card { background: #1e293b; padding: 20px; border-radius: 8px; flex: 1; border: 1px solid #334155; }
+        .card h2 { margin: 0; font-size: 2em; color: #f43f5e; }
+        .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; background: #1e293b; }
+        th, td { padding: 12px; border: 1px solid #334155; text-align: left; }
+        th { background: #0f172a; color: #94a3b8; }
+        .HIGH { color: #f43f5e; font-weight: bold; }
+        .MEDIUM { color: #fbbf24; font-weight: bold; }
+        .btn { background: #0284c7; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; text-decoration: none; }
+        .btn:hover { background: #0369a1; }
+        form input, form select { background: #0f172a; border: 1px solid #334155; color: white; padding: 8px; margin-bottom: 10px; width: 100%; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+        <h1>🛡️ AegisFlow SIEM / SOAR Command Center</h1>
+        <a href="/export/csv" class="btn">📥 Export Alerts to CSV</a>
+    </div>
+
+    <div class="stats">
+        <div class="card">
+            <h3>Ingested Events</h3>
+            <h2 id="total-logs" style="color:#38bdf8;">0</h2>
+        </div>
+        <div class="card">
+            <h3>Active Threats / Alerts</h3>
+            <h2 id="total-alerts">0</h2>
+        </div>
+    </div>
+
+    <!-- Chart.js Visualizations -->
+    <div class="charts-grid">
+        <div class="card">
+            <h3>Threat Severity Breakup</h3>
+            <canvas id="sevChart"></canvas>
+        </div>
+        <div class="card">
+            <h3>Top Targeted IPs</h3>
+            <canvas id="ipChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Custom Rule Builder Form -->
+    <div class="card" style="margin-bottom:20px;">
+        <h3>➕ Custom Rule Builder (Hot Reloading)</h3>
+        <form id="rule-form" onsubmit="createRule(event)" style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px;">
+            <input type="text" id="rule_id" placeholder="Rule ID (e.g. R003)" required>
+            <input type="text" id="rule_name" placeholder="Rule Name" required>
+            <input type="text" id="match" placeholder="Event Match String (e.g. port_scan)" required>
+            <input type="number" id="threshold" placeholder="Threshold Count" value="5" required>
+            <input type="number" id="timeframe_seconds" placeholder="Timeframe (seconds)" value="60" required>
+            <select id="severity">
+                <option value="HIGH">HIGH</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="LOW">LOW</option>
+            </select>
+            <button type="submit" class="btn" style="grid-column: span 3;">Deploy New Rule</button>
+        </form>
+    </div>
+
+    <h2>Active Threat Alerts Table</h2>
+    <table>
+        <thead>
+            <tr><th>Rule ID</th><th>Rule Name</th><th>Target IP</th><th>Severity</th><th>Events</th></tr>
+        </thead>
+        <tbody id="alerts-body"></tbody>
+    </table>
+
+    <script>
+        let sevChart, ipChart;
+
+        function initCharts() {
+            const ctx1 = document.getElementById('sevChart').getContext('2d');
+            sevChart = new Chart(ctx1, {
+                type: 'doughnut',
+                data: { labels: ['HIGH', 'MEDIUM', 'LOW'], datasets: [{ data: [0,0,0], backgroundColor: ['#f43f5e', '#fbbf24', '#38bdf8'] }] }
+            });
+
+            const ctx2 = document.getElementById('ipChart').getContext('2d');
+            ipChart = new Chart(ctx2, {
+                type: 'bar',
+                data: { labels: [], datasets: [{ label: 'Threats Detected', data: [], backgroundColor: '#38bdf8' }] }
+            });
+        }
+
+        async function fetchDashboardData() {
+            try {
+                const response = await fetch('/api/data');
+                const data = await response.json();
+                
+                document.getElementById('total-logs').innerText = data.total_logs;
+                document.getElementById('total-alerts').innerText = data.total_alerts;
+
+                // Update Alerts Table
+                const alertBody = document.getElementById('alerts-body');
+                alertBody.innerHTML = '';
+                data.alerts.forEach(alert => {
+                    const row = `<tr>
+                        <td>${alert.rule_id}</td>
+                        <td>${alert.rule_name}</td>
+                        <td>${alert.target_ip}</td>
+                        <td class="${alert.severity}">${alert.severity}</td>
+                        <td>${alert.event_count}</td>
+                    </tr>`;
+                    alertBody.innerHTML += row;
+                });
+
+                // Update Charts
+                sevChart.data.datasets[0].data = [
+                    data.analytics.severity.HIGH || 0,
+                    data.analytics.severity.MEDIUM || 0,
+                    data.analytics.severity.LOW || 0
+                ];
+                sevChart.update();
+
+                ipChart.data.labels = Object.keys(data.analytics.ips);
+                ipChart.data.datasets[0].data = Object.values(data.analytics.ips);
+                ipChart.update();
+
+            } catch (err) {
+                console.error("Dashboard sync error:", err);
+            }
+        }
+
+        async function createRule(e) {
+            e.preventDefault();
+            const newRule = {
+                id: document.getElementById('rule_id').value,
+                name: document.getElementById('rule_name').value,
+                match: document.getElementById('match').value,
+                threshold: parseInt(document.getElementById('threshold').value),
+                timeframe_seconds: parseInt(document.getElementById('timeframe_seconds').value),
+                severity: document.getElementById('severity').value,
+                type: "threshold",
+                description: "User created custom rule via dashboard."
+            };
+
+            await fetch('/api/rules/add', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(newRule)
+            });
+
+            alert('Rule successfully deployed!');
+            document.getElementById('rule-form').reset();
+        }
+
+        initCharts();
+        setInterval(fetchDashboardData, 3000);
+        fetchDashboardData();
+    </script>
+</body>
+</html>

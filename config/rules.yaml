@@ -1,0 +1,51 @@
+rules:
+- description: Detects multiple failed SSH logins from the same source IP.
+  field: event_type
+  id: R001
+  match: failed_login
+  name: SSH Brute Force Attempt
+  severity: HIGH
+  threshold: 5
+  timeframe_seconds: 60
+  type: threshold
+- description: Detects rapid connection attempts across multiple ports.
+  field: event_type
+  id: R002
+  match: port_scan
+  name: Port Scanning Activity
+  severity: MEDIUM
+  threshold: 10
+  timeframe_seconds: 30
+  type: threshold
+- description: User created custom rule via dashboard.
+  id: R003
+  match: port_scan
+  name: Port Scan Detection
+  severity: MEDIUM
+  threshold: 3
+  timeframe_seconds: 60
+  type: threshold
+- description: User created custom rule via dashboard.
+  id: R004
+  match: web_access
+  name: Web Access Spike
+  severity: LOW
+  threshold: 4
+  timeframe_seconds: 60
+  type: threshold
+- description: User created custom rule via dashboard.
+  id: R005
+  match: failed_login
+  name: 'Strict Login Faliure Watch '
+  severity: HIGH
+  threshold: 2
+  timeframe_seconds: 30
+  type: threshold
+- description: User created custom rule via dashboard.
+  id: R003
+  match: port_scan
+  name: Port Scan Detection
+  severity: HIGH
+  threshold: 30
+  timeframe_seconds: 60
+  type: threshold
